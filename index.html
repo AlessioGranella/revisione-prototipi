@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Revisione prototipi · alessio granella</title>
+  <link rel="icon" href="assets/monogramma-rust.svg">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+  <!-- 1 · Avvio: chi prepara la revisione inserisce l'indirizzo del prototipo -->
+  <section id="avvio" class="avvio" hidden>
+    <div class="avvio__box">
+      <div class="marchio avvio__logo"><img src="assets/monogramma-rust.svg" alt="" width="52"><span>alessio granella</span></div>
+      <p class="occhiello">Revisione prototipi</p>
+      <h1>Apri un prototipo e raccogli i commenti del cliente.</h1>
+      <form id="form-avvio" class="modulo" autocomplete="on">
+        <label class="campo">
+          <span>Indirizzo del prototipo</span>
+          <input name="url" type="url" required placeholder="https://alessiogranella.github.io/…">
+        </label>
+        <label class="campo">
+          <span>Nome del progetto</span>
+          <input name="nome" type="text" placeholder="Sito S'Ena Arrubia · bozza v2">
+        </label>
+        <label class="campo">
+          <span>Email a cui tornano i commenti</span>
+          <input name="email" type="email" placeholder="nome@dominio.it">
+        </label>
+        <div class="azioni">
+          <button class="btn btn--teal" type="submit">Apri il prototipo</button>
+          <button class="btn" type="button" id="btn-link-cliente">Crea il link per il cliente</button>
+        </div>
+        <div class="link-pronto" id="link-pronto" hidden>
+          <span class="etichetta">Link da mandare al cliente</span>
+          <div class="link-pronto__riga">
+            <input type="text" readonly id="link-cliente">
+            <button class="btn btn--piccolo" type="button" id="btn-copia-cliente">Copia</button>
+          </div>
+        </div>
+        <p class="esito" id="avvio-esito" role="status"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- 2 · Revisione: il prototipo con il livello dei commenti -->
+  <section id="revisione" class="revisione" hidden>
+    <header class="barra">
+      <div class="marchio barra__logo"><img src="assets/monogramma-rust.svg" alt="" width="34"><span>alessio granella</span></div>
+      <div class="barra__titolo">
+        <span class="occhiello" id="titolo-modo">Revisione</span>
+        <strong id="titolo-progetto"></strong>
+      </div>
+      <label class="barra__pagina">
+        <span class="visivamente-nascosto">Pagina</span>
+        <select id="sel-pagina" title="Pagine del prototipo con commenti"></select>
+      </label>
+      <div class="segmenti" id="viewport" role="group" aria-label="Larghezza schermo">
+        <button type="button" data-w="0" class="attivo">Desktop</button>
+        <button type="button" data-w="834">Tablet</button>
+        <button type="button" data-w="390">Mobile</button>
+      </div>
+      <button class="btn btn--arancio" type="button" id="btn-invia">Invia i commenti</button>
+    </header>
+
+    <nav class="strumenti" aria-label="Strumenti di commento">
+      <div class="segmenti segmenti--strumenti" id="strumenti" role="group">
+        <button type="button" data-tool="naviga" class="attivo">Naviga <kbd>V</kbd></button>
+        <button type="button" data-tool="nota">Nota <kbd>N</kbd></button>
+        <button type="button" data-tool="testo">Evidenzia testo <kbd>T</kbd></button>
+        <button type="button" data-tool="area">Area <kbd>A</kbd></button>
+        <button type="button" data-tool="elemento">Elemento <kbd>E</kbd></button>
+      </div>
+      <p class="strumenti__aiuto" id="aiuto-tool"></p>
+      <label class="interruttore">
+        <input type="checkbox" id="mostra-commenti" checked>
+        <span>Mostra i commenti</span>
+      </label>
+    </nav>
+
+    <div class="area-lavoro">
+      <div class="palco" id="palco">
+        <div class="cornice" id="cornice">
+          <iframe id="frame" title="Prototipo del sito"></iframe>
+        </div>
+        <div class="caricamento" id="caricamento" hidden><span>Carico la pagina…</span></div>
+      </div>
+
+      <aside class="pannello" aria-label="Commenti">
+        <div class="pannello__testa">
+          <h2>Commenti <span class="conteggio" id="conteggio">0</span></h2>
+          <div class="filtri">
+            <select id="filtro-pagina" aria-label="Quali pagine">
+              <option value="pagina">Questa pagina</option>
+              <option value="tutte">Tutte le pagine</option>
+            </select>
+            <select id="filtro-stato" aria-label="Quali commenti">
+              <option value="tutti">Tutti</option>
+              <option value="aperti">Da fare</option>
+              <option value="risolti">Risolti</option>
+            </select>
+          </div>
+        </div>
+        <ol class="lista" id="lista"></ol>
+        <div class="pannello__piede">
+          <button class="btn btn--testo" type="button" id="btn-elenco">Vista elenco e stampa</button>
+          <button class="btn btn--testo" type="button" id="btn-aiuto">Come funziona</button>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Fumetto del commento, sopra il prototipo -->
+  <div id="fumetto" class="fumetto" hidden role="dialog" aria-label="Commento"></div>
+
+  <!-- Finestre (benvenuto, invio) -->
+  <dialog id="finestra" class="finestra"></dialog>
+
+  <div id="avviso" class="avviso" role="status" hidden></div>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
