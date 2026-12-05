@@ -861,10 +861,9 @@ async function apriInvio() {
     <div class="azioni">
       <button class="btn btn--testo" value="annulla" formnovalidate>Chiudi</button>
       <button class="btn" type="button" data-az="scarica" ${tot ? '' : 'disabled'}>Scarica il report</button>
-      <button class="btn" type="button" data-az="email" ${tot ? '' : 'disabled'}>Apri la posta</button>
       <button class="btn btn--arancio" type="button" data-az="copia" ${tot ? '' : 'disabled'}>Copia il link</button>
     </div>
-    <p class="nota-tenue">«Apri la posta» prepara l'email già scritta, ma funziona solo se sul computer c'è un programma di posta configurato (per esempio Mail o Outlook). Con Gmail dal browser usa «Copia il link». Il report è un file da allegare, utile se il link è molto lungo.</p>
+    <p class="nota-tenue">Il report è un file con l'elenco dei commenti: allegalo all'email se preferisci.</p>
   </form>`;
   finestra.showModal();
   const f = $('#form-invio');
@@ -894,20 +893,6 @@ async function apriInvio() {
       mostraLink(p.link, ok);
     }
     if (az === 'scarica') scarica(reportHTML(p.dati, p.link), nomeFile(p.dati));
-    if (az === 'email') {
-      const oggetto = `Commenti al prototipo${S.progetto ? ' · ' + S.progetto : ''}`;
-      const corpo = `Ciao,\n\nho lasciato ${tot} ${tot === 1 ? 'commento' : 'commenti'} sul prototipo.${p.dati.messaggio ? '\n\n' + p.dati.messaggio : ''}\n\nApri questo link per vederli direttamente sul sito:\n${p.link}\n\n${p.dati.da}`;
-      let mail = `mailto:${encodeURIComponent(S.email || '')}?subject=${encodeURIComponent(oggetto)}&body=${encodeURIComponent(corpo)}`;
-      if (mail.length > 1900) {
-        scarica(reportHTML(p.dati, p.link), nomeFile(p.dati));
-        avviso('I commenti sono tanti: ho scaricato il report, allegalo all\'email');
-        const corto = `Ciao,\n\nti mando ${tot} commenti sul prototipo${S.progetto ? ' ' + S.progetto : ''}: li trovi nel report allegato (${nomeFile(p.dati)}).${p.dati.messaggio ? '\n\n' + p.dati.messaggio : ''}\n\n${p.dati.da}`;
-        mail = `mailto:${encodeURIComponent(S.email || '')}?subject=${encodeURIComponent(oggetto)}&body=${encodeURIComponent(corto)}`;
-      }
-      location.href = mail;
-      mostraLink(p.link, false);
-      $('#invio-esito').textContent = 'Se la posta non si è aperta, copia questo link e incollalo in un\'email.';
-    }
   };
 }
 
