@@ -245,3 +245,5 @@ select { padding-right: 32px; cursor: pointer; }
   .strumenti__aiuto { display: none; }
   .segmenti kbd { display: none; }
 }
+
+#invio-esito { text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 400; }

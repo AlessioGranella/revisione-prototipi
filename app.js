@@ -825,7 +825,7 @@ function mostraAiuto() {
       <li><span>Scegli uno strumento nella barra in alto: <strong>Nota</strong> per un punto, <strong>Evidenzia testo</strong> per una frase, <strong>Area</strong> per un riquadro, <strong>Elemento</strong> per un blocco intero.</span></li>
       <li><span>Clicca sul sito e scrivi il commento. Con <strong>Naviga</strong> puoi passare alle altre pagine e continuare.</span></li>
       <li><span>I commenti restano salvati in questo browser: puoi chiudere e riprendere più tardi.</span></li>
-      <li><span>Quando hai finito, premi <strong>Invia i commenti</strong> in alto a destra.</span></li>
+      <li><span>Quando hai finito, premi <strong>Invia i commenti</strong> in alto a destra: copi un link con tutti i commenti e lo mandi via email.</span></li>
     </ol>
     <div class="azioni"><button class="btn btn--teal" value="ok">Inizia</button></div>
   </form>`;
@@ -842,21 +842,29 @@ async function apriInvio() {
   const tot = S.commenti.length;
   const aperti = S.commenti.filter((c) => !c.risolto).length;
   const pagine = new Set(S.commenti.map((c) => c.pagina)).size;
+  const dest = S.email ? `<strong>${esc(S.email)}</strong>` : 'chi ti ha mandato il prototipo';
   finestra.innerHTML = `<form method="dialog" class="finestra__corpo" id="form-invio">
     <span class="occhiello">${esc(S.progetto || 'Revisione del prototipo')}</span>
     <h2>${S.ritorno ? 'Condividi i commenti' : 'Invia i commenti'}</h2>
     <div class="riepilogo"><div><b>${tot}</b><span>${tot === 1 ? 'commento' : 'commenti'}</span></div><div><b>${aperti}</b><span>da fare</span></div><div><b>${pagine}</b><span>${pagine === 1 ? 'pagina' : 'pagine'}</span></div></div>
     ${tot ? '' : '<p class="esito">Non hai ancora scritto commenti.</p>'}
     <label class="campo"><span>Il tuo nome</span><input type="text" name="nome" value="${esc(nomeUtente())}" required></label>
-    <label class="campo"><span>Messaggio (facoltativo)</span><textarea name="messaggio" rows="3" placeholder="Due righe per accompagnare i commenti"></textarea></label>
-    ${S.email ? '' : '<label class="campo"><span>Email di chi riceve</span><input type="email" name="email" placeholder="nome@dominio.it"></label>'}
-    <p class="nota-tenue">L'invio apre la tua email con un link: chi lo riceve vede il sito con tutti i commenti. Scarica anche il report se vuoi allegarlo.</p>
-    <div class="azioni">
-      <button class="btn btn--testo" value="annulla" formnovalidate>Annulla</button>
-      <button class="btn" type="button" data-az="scarica" ${tot ? '' : 'disabled'}>Scarica il report</button>
-      <button class="btn" type="button" data-az="copia" ${tot ? '' : 'disabled'}>Copia il link</button>
-      <button class="btn btn--arancio" type="button" data-az="email" ${tot ? '' : 'disabled'}>Invia per email</button>
+    <label class="campo"><span>Messaggio (facoltativo)</span><textarea name="messaggio" rows="2" placeholder="Due righe per accompagnare i commenti"></textarea></label>
+    <ol class="passi">
+      <li><span>Premi <strong>Copia il link</strong>: dentro ci sono tutti i tuoi commenti.</span></li>
+      <li><span>Scrivi un'email a ${dest}, incolla il link e invia.</span></li>
+    </ol>
+    <div class="link-pronto" id="invio-link" hidden>
+      <span class="etichetta" id="invio-esito">Link copiato</span>
+      <input type="text" readonly id="invio-campo" aria-label="Link con i commenti">
     </div>
+    <div class="azioni">
+      <button class="btn btn--testo" value="annulla" formnovalidate>Chiudi</button>
+      <button class="btn" type="button" data-az="scarica" ${tot ? '' : 'disabled'}>Scarica il report</button>
+      <button class="btn" type="button" data-az="email" ${tot ? '' : 'disabled'}>Apri la posta</button>
+      <button class="btn btn--arancio" type="button" data-az="copia" ${tot ? '' : 'disabled'}>Copia il link</button>
+    </div>
+    <p class="nota-tenue">«Apri la posta» prepara l'email già scritta, ma funziona solo se sul computer c'è un programma di posta configurato (per esempio Mail o Outlook). Con Gmail dal browser usa «Copia il link». Il report è un file da allegare, utile se il link è molto lungo.</p>
   </form>`;
   finestra.showModal();
   const f = $('#form-invio');
@@ -865,27 +873,40 @@ async function apriInvio() {
     const nome = f.nome.value.trim();
     if (!nome) { f.nome.focus(); avviso('Scrivi il tuo nome'); return null; }
     memoria.scrivi('nome', nome);
-    if (f.email?.value) { S.email = f.email.value.trim(); salva(); }
     const dati = await pacchetto({ da: nome, messaggio: f.messaggio.value.trim() });
     const link = urlTool() + '#r=' + (await comprimi(dati));
     return { dati, link };
   };
 
+  const mostraLink = (link, ok) => {
+    $('#invio-link').hidden = false;
+    $('#invio-esito').textContent = ok ? `Link copiato. Ora incollalo in un'email${S.email ? ' a ' + S.email : ''} e invia.` : 'Seleziona il link qui sotto e copialo (⌘ + C).';
+    const c = $('#invio-campo'); c.value = link;
+    if (!ok) { c.focus(); c.select(); }
+  };
+
   f.onclick = async (e) => {
     const az = e.target.closest('[data-az]')?.dataset.az; if (!az) return;
     const p = await prepara(); if (!p) return;
-    if (az === 'copia') copia(p.link);
+    if (az === 'copia') {
+      let ok = true;
+      try { await navigator.clipboard.writeText(p.link); } catch { ok = false; }
+      mostraLink(p.link, ok);
+    }
     if (az === 'scarica') scarica(reportHTML(p.dati, p.link), nomeFile(p.dati));
     if (az === 'email') {
       const oggetto = `Commenti al prototipo${S.progetto ? ' · ' + S.progetto : ''}`;
       const corpo = `Ciao,\n\nho lasciato ${tot} ${tot === 1 ? 'commento' : 'commenti'} sul prototipo.${p.dati.messaggio ? '\n\n' + p.dati.messaggio : ''}\n\nApri questo link per vederli direttamente sul sito:\n${p.link}\n\n${p.dati.da}`;
-      const mail = `mailto:${encodeURIComponent(S.email || '')}?subject=${encodeURIComponent(oggetto)}&body=${encodeURIComponent(corpo)}`;
+      let mail = `mailto:${encodeURIComponent(S.email || '')}?subject=${encodeURIComponent(oggetto)}&body=${encodeURIComponent(corpo)}`;
       if (mail.length > 1900) {
         scarica(reportHTML(p.dati, p.link), nomeFile(p.dati));
         avviso('I commenti sono tanti: ho scaricato il report, allegalo all\'email');
         const corto = `Ciao,\n\nti mando ${tot} commenti sul prototipo${S.progetto ? ' ' + S.progetto : ''}: li trovi nel report allegato (${nomeFile(p.dati)}).${p.dati.messaggio ? '\n\n' + p.dati.messaggio : ''}\n\n${p.dati.da}`;
-        location.href = `mailto:${encodeURIComponent(S.email || '')}?subject=${encodeURIComponent(oggetto)}&body=${encodeURIComponent(corto)}`;
-      } else location.href = mail;
+        mail = `mailto:${encodeURIComponent(S.email || '')}?subject=${encodeURIComponent(oggetto)}&body=${encodeURIComponent(corto)}`;
+      }
+      location.href = mail;
+      mostraLink(p.link, false);
+      $('#invio-esito').textContent = 'Se la posta non si è aperta, copia questo link e incollalo in un\'email.';
     }
   };
 }
