@@ -90,6 +90,18 @@ async function linkRitorno(dati) {
     return urlTool() + '#r=' + r;
   }
 }
+// «Invia i commenti»: salva nell'archivio e fa partire la mail di notifica ad Alessio.
+async function inviaCommenti(dati, info) {
+  const r = await comprimi(dati);
+  const risp = await fetch(ARCHIVIO + '/invia', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ r, strumento: urlTool(), ...info }), signal: AbortSignal.timeout(12000),
+  });
+  const esito = await risp.json().catch(() => ({}));
+  if (!risp.ok || !esito.link) throw new Error('archivio');
+  linkSalvati.set(r, esito.link);
+  return esito; // { link, mail }
+}
 async function leggiArchivio(id) {
   const risp = await fetch(ARCHIVIO + '/' + encodeURIComponent(id), { signal: AbortSignal.timeout(10000) });
   if (risp.status === 404) throw new Error('scaduto');
@@ -865,7 +877,7 @@ function mostraAiuto() {
       <li><span>Scegli uno strumento nella barra in alto: <strong>Nota</strong> per un punto, <strong>Evidenzia testo</strong> per una frase, <strong>Area</strong> per un riquadro, <strong>Elemento</strong> per un blocco intero.</span></li>
       <li><span>Clicca sul sito e scrivi il commento. Con <strong>Naviga</strong> puoi passare alle altre pagine e continuare.</span></li>
       <li><span>I commenti restano salvati in questo browser: puoi chiudere e riprendere più tardi.</span></li>
-      <li><span>Quando hai finito, premi <strong>Invia i commenti</strong> in alto a destra: copi un link con tutti i commenti e lo mandi via email.</span></li>
+      <li><span>Quando hai finito, premi <strong>Invia i commenti</strong> in alto a destra: i commenti arrivano subito a chi ti ha mandato il prototipo.</span></li>
     </ol>
     <div class="azioni"><button class="btn btn--teal" value="ok">Inizia</button></div>
   </form>`;
@@ -890,10 +902,10 @@ async function apriInvio() {
     ${tot ? '' : '<p class="esito">Non hai ancora scritto commenti.</p>'}
     <label class="campo"><span>Il tuo nome</span><input type="text" name="nome" value="${esc(nomeUtente())}" required></label>
     <label class="campo"><span>Messaggio (facoltativo)</span><textarea name="messaggio" rows="2" placeholder="Due righe per accompagnare i commenti"></textarea></label>
-    <ol class="passi">
-      <li><span>Premi <strong>Copia il link</strong>: dentro ci sono tutti i tuoi commenti.</span></li>
-      <li><span>Scrivi un'email a ${dest}, incolla il link e invia.</span></li>
-    </ol>
+    ${S.ritorno ? `<ol class="passi">
+      <li><span>Premi <strong>Copia il link</strong>: dentro ci sono tutti i commenti.</span></li>
+      <li><span>Scrivi un'email a chi vuoi, incolla il link e invia.</span></li>
+    </ol>` : `<p class="nota-tenue" id="invio-spiega">Premi <strong>Invia i commenti</strong>: arrivano subito a chi ti ha mandato il prototipo, non serve scrivere nessuna email.</p>`}
     <div class="link-pronto" id="invio-link" hidden>
       <span class="etichetta" id="invio-esito">Link copiato</span>
       <input type="text" readonly id="invio-campo" aria-label="Link con i commenti">
@@ -901,9 +913,12 @@ async function apriInvio() {
     <div class="azioni">
       <button class="btn btn--testo" value="annulla" formnovalidate>Chiudi</button>
       <button class="btn" type="button" data-az="scarica" ${tot ? '' : 'disabled'}>Scarica il report</button>
-      <button class="btn btn--arancio" type="button" data-az="copia" ${tot ? '' : 'disabled'}>Copia il link</button>
+      ${S.ritorno
+        ? `<button class="btn btn--arancio" type="button" data-az="copia" ${tot ? '' : 'disabled'}>Copia il link</button>`
+        : `<button class="btn btn--arancio" type="button" data-az="invia" ${tot ? '' : 'disabled'}>Invia i commenti</button>
+      <button class="btn btn--arancio" type="button" data-az="copia" hidden>Copia il link</button>`}
     </div>
-    <p class="nota-tenue">Il report è un file con l'elenco dei commenti: allegalo all'email se preferisci.</p>
+    <p class="nota-tenue" id="invio-nota">${S.ritorno ? "Il report è un file con l'elenco dei commenti: allegalo all'email se preferisci." : 'Il report è un file con l\'elenco dei commenti, da tenere per te.'}</p>
   </form>`;
   finestra.showModal();
   const f = $('#form-invio');
@@ -924,8 +939,28 @@ async function apriInvio() {
     if (!ok) { c.focus(); c.select(); }
   };
 
+  const inviaOra = async (bottone) => {
+    const nome = f.nome.value.trim();
+    if (!nome) { f.nome.focus(); avviso('Scrivi il tuo nome'); return; }
+    memoria.scrivi('nome', nome);
+    const dati = await pacchetto({ da: nome, messaggio: f.messaggio.value.trim() });
+    bottone.disabled = true; bottone.textContent = 'Invio in corso…';
+    try {
+      const esito = await inviaCommenti(dati, { progetto: S.progetto, da: nome, messaggio: dati.messaggio, totale: tot, aperti, pagine });
+      if (!esito.mail) throw new Error('mail');
+      S.inviato = dati.inviato; salva();
+      bottone.textContent = 'Commenti inviati';
+      $('#invio-spiega').innerHTML = '<strong>Fatto, i commenti sono stati inviati.</strong> Grazie! Puoi chiudere questa finestra.';
+    } catch {
+      bottone.hidden = true;
+      f.querySelector('[data-az="copia"]').hidden = false;
+      $('#invio-spiega').innerHTML = `Non sono riuscito a inviarli in automatico. Premi <strong>Copia il link</strong> e mandalo con un'email a ${dest}.`;
+    }
+  };
+
   f.onclick = async (e) => {
     const az = e.target.closest('[data-az]')?.dataset.az; if (!az) return;
+    if (az === 'invia') { await inviaOra(e.target.closest('[data-az]')); return; }
     const p = await prepara(); if (!p) return;
     if (az === 'copia') {
       let ok = true;
