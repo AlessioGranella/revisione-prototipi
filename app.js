@@ -69,6 +69,34 @@ async function decomprimi(str) {
   return JSON.parse(await new Response(flusso).text());
 }
 
+/* Link corto: i commenti compressi vanno nell'archivio su Cloudflare e il link porta solo il codice.
+   Se l'archivio non risponde si torna al link lungo con i commenti dentro (#r=). */
+const ARCHIVIO = 'https://archivio-commenti.archivio-commenti.workers.dev';
+const linkSalvati = new Map();
+async function linkRitorno(dati) {
+  const r = await comprimi(dati);
+  if (linkSalvati.has(r)) return linkSalvati.get(r);
+  try {
+    const risp = await fetch(ARCHIVIO + '/', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ r }), signal: AbortSignal.timeout(8000),
+    });
+    const { id } = await risp.json();
+    if (!risp.ok || !id) throw new Error('archivio');
+    const link = urlTool() + '#c=' + id;
+    linkSalvati.set(r, link);
+    return link;
+  } catch {
+    return urlTool() + '#r=' + r;
+  }
+}
+async function leggiArchivio(id) {
+  const risp = await fetch(ARCHIVIO + '/' + encodeURIComponent(id), { signal: AbortSignal.timeout(10000) });
+  if (risp.status === 404) throw new Error('scaduto');
+  if (!risp.ok) throw new Error('rete');
+  return (await risp.json()).r;
+}
+
 async function copia(testo) {
   try { await navigator.clipboard.writeText(testo); avviso('Link copiato'); }
   catch { prompt('Copia il link:', testo); }
@@ -93,6 +121,18 @@ function salva() { memoria.scrivi(chiave, S); }
 async function init() {
   const hash = new URLSearchParams(location.hash.slice(1));
   const qs = new URLSearchParams(location.search);
+
+  if (hash.get('c')) {
+    let r;
+    try { r = await leggiArchivio(hash.get('c')); }
+    catch (e) {
+      mostraAvvio(e.message === 'scaduto'
+        ? 'Non trovo questi commenti: il link è sbagliato o è scaduto. Usa il report allegato.'
+        : 'Non riesco a leggere i commenti: controlla la connessione e ricarica la pagina.');
+      return;
+    }
+    hash.set('r', r);
+  }
 
   if (hash.get('r')) {
     let dati;
@@ -873,7 +913,7 @@ async function apriInvio() {
     if (!nome) { f.nome.focus(); avviso('Scrivi il tuo nome'); return null; }
     memoria.scrivi('nome', nome);
     const dati = await pacchetto({ da: nome, messaggio: f.messaggio.value.trim() });
-    const link = urlTool() + '#r=' + (await comprimi(dati));
+    const link = await linkRitorno(dati);
     return { dati, link };
   };
 
