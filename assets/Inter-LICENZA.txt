@@ -1,0 +1,3 @@
+Inter (Regular, Medium, SemiBold), di Rasmus Andersson — https://rsms.me/inter
+Licenza: SIL Open Font License 1.1 — https://openfontlicense.org
+File ricavati (sottoinsieme latino, woff2) dalla versione 3.019 installata sul computer.

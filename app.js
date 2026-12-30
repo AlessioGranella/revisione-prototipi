@@ -675,7 +675,7 @@ const CSS_LIVELLO = `
 .strato,.evidenza,.riquadro{position:absolute;left:0;top:0}
 .gruppo{position:absolute;left:0;top:0}
 .pin{position:absolute;width:28px;height:28px;margin:-14px 0 0 -14px;
- background:#D14124;color:#fff;font:500 13px/28px 'Augustina',Georgia,serif;text-align:center;
+ background:#D14124;color:#fff;font:600 12px/28px 'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;text-align:center;
  outline:2px solid #F0EFEE;pointer-events:auto;cursor:pointer;user-select:none;
  transition:transform 180ms cubic-bezier(.2,.7,.2,1)}
 .pin:hover{transform:scale(1.1)}
@@ -690,7 +690,7 @@ const CSS_LIVELLO = `
 .risolto .riga{background:transparent;border-bottom-style:dashed;border-color:#8FAF90}
 .evidenza{position:absolute;outline:2px solid #1A2B1E;outline-offset:1px;background:rgba(26,43,30,.06);pointer-events:none}
 .evidenza::after{content:attr(data-etichetta);position:absolute;left:-2px;bottom:100%;margin-bottom:4px;max-width:340px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
- background:#1A2B1E;color:#E4E8E4;font:500 11px/1 'Augustina',Georgia,serif;letter-spacing:.04em;padding:6px 8px}
+ background:#1A2B1E;color:#E4E8E4;font:500 11px/1 'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;padding:6px 8px}
 .riquadro{position:absolute;border:2px dashed #1A2B1E;background:rgba(26,43,30,.07);pointer-events:none}
 [hidden]{display:none!important}
 `;
@@ -840,7 +840,7 @@ function disegnaLista() {
   const lista = $('#lista');
   if (!voci.length) {
     lista.innerHTML = `<li class="lista__vuota"><strong>${S.commenti.length ? 'Nessun commento con questi filtri' : 'Ancora nessun commento'}</strong>
-      ${S.commenti.length ? 'Cambia i filtri qui sopra per vedere gli altri.' : 'Scegli uno strumento in alto (Nota, Evidenzia testo, Area o Elemento) e clicca sul sito per commentare.'}</li>`;
+      ${S.commenti.length ? 'Cambia i filtri qui sopra per vedere gli altri.' : 'Scegli uno strumento in alto (Nota, Testo, Area o Elemento) e clicca sul sito per commentare.'}</li>`;
     return;
   }
   lista.innerHTML = voci.map((c) => `
@@ -874,7 +874,7 @@ function mostraAiuto() {
     <span class="occhiello">${esc(S.progetto || 'Revisione del prototipo')}</span>
     <h2>Come lasciare i commenti</h2>
     <ol class="passi">
-      <li><span>Scegli uno strumento nella barra in alto: <strong>Nota</strong> per un punto, <strong>Evidenzia testo</strong> per una frase, <strong>Area</strong> per un riquadro, <strong>Elemento</strong> per un blocco intero.</span></li>
+      <li><span>Scegli uno strumento nella barra in alto: <strong>Nota</strong> per un punto, <strong>Testo</strong> per evidenziare una frase, <strong>Area</strong> per un riquadro, <strong>Elemento</strong> per un blocco intero.</span></li>
       <li><span>Clicca sul sito e scrivi il commento. Con <strong>Naviga</strong> puoi passare alle altre pagine e continuare.</span></li>
       <li><span>I commenti restano salvati in questo browser: puoi chiudere e riprendere più tardi.</span></li>
       <li><span>Quando hai finito, premi <strong>Invia i commenti</strong> in alto a destra: i commenti arrivano subito a chi ti ha mandato il prototipo.</span></li>
