@@ -32,13 +32,28 @@
         <div class="azioni">
           <button class="btn btn--teal" type="submit">Apri il prototipo</button>
           <button class="btn" type="button" id="btn-link-cliente">Crea il link per il cliente</button>
+          <button class="btn" type="button" id="btn-stanza">Crea revisione condivisa</button>
         </div>
+        <p class="nota-tenue">Con la <strong>revisione condivisa</strong> mandi lo stesso link a più persone: ognuno vede i commenti degli altri in diretta e può rispondere.</p>
         <div class="link-pronto" id="link-pronto" hidden>
           <span class="etichetta">Link da mandare al cliente</span>
           <div class="link-pronto__riga">
             <input type="text" readonly id="link-cliente">
             <button class="btn btn--piccolo" type="button" id="btn-copia-cliente">Copia</button>
           </div>
+        </div>
+        <div class="link-pronto" id="stanza-pronta" hidden>
+          <span class="etichetta">Link da mandare a chi commenta</span>
+          <div class="link-pronto__riga">
+            <input type="text" readonly id="link-stanza">
+            <button class="btn btn--piccolo" type="button" id="btn-copia-stanza">Copia</button>
+          </div>
+          <span class="etichetta">Il tuo link da proprietario (tienilo per te: solo con questo segni i commenti come risolti)</span>
+          <div class="link-pronto__riga">
+            <input type="text" readonly id="link-proprietario">
+            <button class="btn btn--piccolo" type="button" id="btn-copia-proprietario">Copia</button>
+          </div>
+          <div><button class="btn btn--teal btn--piccolo" type="button" id="btn-apri-stanza">Apri la revisione</button></div>
         </div>
         <p class="esito" id="avvio-esito" role="status"></p>
       </form>
@@ -54,6 +69,7 @@
           <span class="barra__modo" id="titolo-modo">Revisione</span>
           <strong id="titolo-progetto"></strong>
         </div>
+        <p class="presenti" id="presenti" hidden data-tip=""><i aria-hidden="true"></i><span></span></p>
         <label class="barra__pagina">
           <span class="visivamente-nascosto">Pagina</span>
           <select id="sel-pagina" title="Pagine del prototipo con commenti"></select>

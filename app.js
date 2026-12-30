@@ -109,6 +109,90 @@ async function leggiArchivio(id) {
   return (await risp.json()).r;
 }
 
+/* ------------------------------------------------- REVISIONE CONDIVISA
+   Una «stanza» per prototipo: stesso link per tutti (#s=<id>), commenti in diretta via websocket.
+   Chi apre la stanza ha la chiave (#k=, salvata nel browser): solo lui segna i commenti come risolti.
+   Ognuno può modificare ed eliminare solo i propri commenti. */
+const segreto = memoria.leggi('segreto') || (() => { const x = uid() + uid() + uid(); memoria.scrivi('segreto', x); return x; })();
+const io = { aid: '', prop: false };
+let ws = null, coda = [], tentativi = 0, presenti = [];
+
+async function creaStanza(url, progetto) {
+  const risp = await fetch(ARCHIVIO + '/stanza', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, progetto, strumento: urlTool() }), signal: AbortSignal.timeout(10000),
+  });
+  const esito = await risp.json().catch(() => ({}));
+  if (!risp.ok || !esito.id) throw new Error(esito.errore || 'rete');
+  memoria.scrivi('prop:' + esito.id, esito.k);
+  return esito; // { id, k }
+}
+const linkStanza = (id, k = '') => urlTool() + '#s=' + id + (k ? '&k=' + k : '');
+
+function connetti() {
+  statoConnessione('collego');
+  ws = new WebSocket(ARCHIVIO.replace(/^http/, 'ws') + '/stanza/' + S.stanza);
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'ciao', nome: nomeUtente(), segreto, k: memoria.leggi('prop:' + S.stanza, '') }));
+  ws.onmessage = (e) => { try { ricevi(JSON.parse(e.data)); } catch (err) { console.warn(err); } };
+  ws.onclose = () => {
+    ws = null; statoConnessione('offline');
+    setTimeout(connetti, Math.min(10000, 800 * 2 ** tentativi++));
+  };
+}
+function manda(m) {
+  if (ws && ws.readyState === 1 && io.aid) ws.send(JSON.stringify(m));
+  else coda.push(m);
+}
+function statoConnessione(st) {
+  const el = $('#presenti'); if (!el) return;
+  el.hidden = false;
+  el.dataset.stato = st;
+  if (st === 'online') {
+    const altri = presenti.length;
+    el.querySelector('span').textContent = altri <= 1 ? 'Solo tu qui' : altri + ' persone qui';
+    el.dataset.tip = presenti.join(', ');
+  } else {
+    el.querySelector('span').textContent = st === 'collego' ? 'Mi collego…' : 'Non connesso, riprovo…';
+    el.dataset.tip = 'I commenti nuovi partono appena torna la connessione';
+  }
+}
+function ricevi(m) {
+  if (m.t === 'stato') {
+    io.aid = m.aid; io.prop = m.prop; tentativi = 0;
+    const inAttesa = new Map(coda.filter((x) => x.t === 'aggiungi').map((x) => [x.c.id, x.c]));
+    S.commenti = [...m.commenti, ...[...inAttesa.values()].filter((c) => !m.commenti.some((x) => x.id === c.id))];
+    S.progetto = m.meta.progetto || S.progetto;
+    const da = coda; coda = []; da.forEach((x) => ws.send(JSON.stringify(x)));
+    $('#titolo-modo').textContent = io.prop ? 'Revisione condivisa · sei il proprietario' : 'Revisione condivisa';
+    statoConnessione('online');
+    aggiornaTutto();
+  }
+  if (m.t === 'presenti') { presenti = m.persone; statoConnessione('online'); }
+  if (m.t === 'commento') {
+    const i = S.commenti.findIndex((c) => c.id === m.c.id);
+    if (i >= 0) S.commenti[i] = m.c; else S.commenti.push(m.c);
+    aggiornaTutto(m.c.id);
+  }
+  if (m.t === 'rimosso') {
+    S.commenti = S.commenti.filter((c) => c.id !== m.id);
+    if (selezionato === m.id) { selezionato = null; fumetto.hidden = true; }
+    aggiornaTutto();
+  }
+  if (m.t === 'errore') avviso(m.testo);
+}
+// Ridisegna dopo un cambiamento arrivato dagli altri, senza perdere quello che si sta scrivendo.
+function aggiornaTutto(idCambiato = null) {
+  salva();
+  if (!ov) return;
+  costruisciLivello(); disegnaLista(); aggiornaSelettorePagine();
+  if (!fumetto.hidden && !bozza && selezionato && (!idCambiato || idCambiato === selezionato)) {
+    const scritto = $('[data-campo="testo"]', fumetto)?.value;
+    if (!scritto) apriFumetto();
+  } else posizionaFumetto();
+}
+const mio = (c) => (S.stanza ? c.aid && c.aid === io.aid : c.autore === nomeUtente());
+const puoRisolvere = () => !S.stanza || io.prop;
+
 async function copia(testo) {
   try { await navigator.clipboard.writeText(testo); avviso('Link copiato'); }
   catch { prompt('Copia il link:', testo); }
@@ -133,6 +217,28 @@ function salva() { memoria.scrivi(chiave, S); }
 async function init() {
   const hash = new URLSearchParams(location.hash.slice(1));
   const qs = new URLSearchParams(location.search);
+
+  if (hash.get('s')) {
+    const id = hash.get('s');
+    if (hash.get('k')) { memoria.scrivi('prop:' + id, hash.get('k')); history.replaceState(null, '', urlTool() + '#s=' + id); } // replaceState non scatena hashchange
+    let st;
+    try {
+      const risp = await fetch(ARCHIVIO + '/stanza/' + encodeURIComponent(id), { signal: AbortSignal.timeout(10000) });
+      if (risp.status === 404 || risp.status === 400) throw new Error('scaduto');
+      if (!risp.ok) throw new Error('rete');
+      st = await risp.json();
+    } catch (e) {
+      mostraAvvio(e.message === 'scaduto' ? 'Non trovo questa revisione condivisa: controlla il link.' : 'Non riesco ad aprire la revisione: controlla la connessione e ricarica la pagina.');
+      return;
+    }
+    chiave = 'stanza:' + id;
+    S = { v: 1, url: st.meta.url, progetto: st.meta.progetto, email: '', commenti: st.commenti, stanza: id };
+    salva();
+    avviaRevisione();
+    connetti();
+    if (!memoria.leggi('visto-guida')) guida();
+    return;
+  }
 
   if (hash.get('c')) {
     let r;
@@ -165,7 +271,7 @@ async function init() {
     S = { v: 1, url, progetto: qs.get('n') || salvato?.progetto || '', email: qs.get('e') || '', commenti: salvato?.commenti || [] };
     salva();
     avviaRevisione();
-    if (!memoria.leggi('visto-aiuto')) mostraAiuto();
+    if (!memoria.leggi('visto-guida')) guida();
     return;
   }
   mostraAvvio();
@@ -198,6 +304,25 @@ function mostraAvvio(errore = '') {
     $('#avvio-esito').textContent = location.protocol === 'file:' ? 'Attenzione: il tool è aperto dal disco. Per mandare il link al cliente deve essere pubblicato online.' : '';
   };
   $('#btn-copia-cliente').onclick = () => copia($('#link-cliente').value);
+  $('#btn-stanza').onclick = async (e) => {
+    const url = f.url.value.trim();
+    if (!/^https?:\/\//i.test(url)) { $('#avvio-esito').textContent = 'Scrivi l\'indirizzo completo, con https://'; return; }
+    memoria.scrivi('ultimo-avvio', { url, nome: f.nome.value.trim(), email: f.email.value.trim() });
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'Creo la revisione…';
+    try {
+      const { id, k } = await creaStanza(url, f.nome.value.trim());
+      $('#link-stanza').value = linkStanza(id);
+      $('#link-proprietario').value = linkStanza(id, k);
+      $('#stanza-pronta').hidden = false;
+      $('#avvio-esito').textContent = '';
+      $('#btn-apri-stanza').onclick = () => { location.href = linkStanza(id, k); };
+      $('#btn-copia-stanza').onclick = () => copia($('#link-stanza').value);
+      $('#btn-copia-proprietario').onclick = () => copia($('#link-proprietario').value);
+    } catch (err) {
+      $('#avvio-esito').textContent = location.protocol === 'file:' ? 'La revisione condivisa funziona solo con il tool online.' : 'Non riesco a creare la revisione: ' + (err.message === 'rete' ? 'controlla la connessione.' : err.message);
+    }
+    b.disabled = false; b.textContent = 'Crea revisione condivisa';
+  };
 }
 
 /* ------------------------------------------------------------ REVISIONE */
@@ -205,7 +330,7 @@ function avviaRevisione() {
   $('#avvio').hidden = true;
   $('#revisione').hidden = false;
   $('#titolo-progetto').textContent = S.progetto || new URL(S.url).host;
-  $('#titolo-modo').textContent = S.ritorno ? `Commenti ricevuti${S.da ? ' da ' + S.da : ''} · ${dataBreve(S.inviato)}` : 'Revisione del prototipo';
+  $('#titolo-modo').textContent = S.stanza ? 'Revisione condivisa' : S.ritorno ? `Commenti ricevuti${S.da ? ' da ' + S.da : ''} · ${dataBreve(S.inviato)}` : 'Revisione del prototipo';
   document.title = `${S.progetto || 'Prototipo'} · Revisione · alessio granella`;
   if (S.ritorno) $('#btn-invia').textContent = 'Condividi i commenti';
   if (S.ritorno) $('#filtro-pagina').value = 'tutte';
@@ -218,7 +343,7 @@ function avviaRevisione() {
   $('#sel-pagina').onchange = (e) => e.target.value && caricaPagina(e.target.value);
   $('#btn-invia').onclick = apriInvio;
   $('#btn-elenco').onclick = apriElenco;
-  $('#btn-aiuto').onclick = mostraAiuto;
+  $('#btn-aiuto').onclick = () => guida();
   document.addEventListener('keydown', scorciatoie);
   window.addEventListener('resize', () => { posiziona(); posizionaFumetto(); });
 
@@ -632,12 +757,13 @@ function nuovaBozza(ancora) {
 function prossimoNumero() { return S.commenti.reduce((m, c) => Math.max(m, c.n), 0) + 1; }
 
 function salvaBozza(testo, nome) {
-  if (nome) memoria.scrivi('nome', nome);
+  if (nome) { memoria.scrivi('nome', nome); if (S.stanza) manda({ t: 'nome', nome }); }
   const c = {
     id: uid(), n: prossimoNumero(), pagina: chiavePagina(pagina), titoloPagina: doc.title || '',
     ancora: bozza, testo, autore: nome || nomeUtente() || 'Anonimo', data: new Date().toISOString(),
     risolto: false, risposte: [],
   };
+  if (S.stanza) { c.aid = io.aid; manda({ t: 'aggiungi', c }); }
   S.commenti.push(c);
   bozza = null; ov.riquadro.hidden = true;
   salva();
@@ -756,19 +882,21 @@ function apriFumetto() {
         <button class="btn btn--testo" data-az="annulla">Annulla</button>
         <button class="btn btn--teal btn--piccolo" data-az="salva">Salva</button></div>`;
   } else {
-    const mio = c.autore === nome;
+    const suo = mio(c);
     fumetto.innerHTML = `
       <div class="fumetto__testa"><span class="numero">${c.n}</span><span class="titolo">${esc(TIPI[c.ancora.tipo])}${c.risolto ? ' · risolto' : ''}</span>
         <button class="fumetto__chiudi" data-az="chiudi">Chiudi</button></div>
       ${c.ancora.tipo === 'testo' ? `<div class="scheda__citazione">«${esc(c.ancora.citazione.slice(0, 160))}${c.ancora.citazione.length > 160 ? '…' : ''}»</div>` : `<p class="suggerimento">${esc(c.ancora.descr || '')}</p>`}
-      <div class="voce"><div class="voce__meta"><strong>${esc(c.autore)}</strong> · ${dataBreve(c.data)}</div>
+      <div class="voce"><div class="voce__meta"><strong>${esc(c.autore)}</strong> · ${dataBreve(c.data)}${c.modificato ? ' · modificato' : ''}</div>
         <div class="voce__testo" data-testo>${esc(c.testo)}</div></div>
       ${c.risposte.map((r) => `<div class="voce"><div class="voce__meta"><strong>${esc(r.autore)}</strong> · ${dataBreve(r.data)}</div><div class="voce__testo">${esc(r.testo)}</div></div>`).join('')}
       ${nome ? '' : '<label class="campo"><span>Il tuo nome</span><input type="text" data-campo="nome" placeholder="Nome e cognome" autocomplete="name"></label>'}
       <label class="campo"><span class="visivamente-nascosto">Risposta</span><textarea data-campo="testo" placeholder="Rispondi…" rows="2" style="min-height:56px"></textarea></label>
       <div class="fumetto__azioni">
-        ${mio ? '<button class="btn btn--pericolo btn--piccolo spinta" data-az="elimina">Elimina</button>' : '<span class="spinta"></span>'}
-        <button class="btn btn--piccolo" data-az="risolvi">${c.risolto ? 'Riapri' : 'Segna come risolto'}</button>
+        ${suo || (S.stanza && io.prop) ? '<button class="btn btn--pericolo btn--piccolo" data-az="elimina">Elimina</button>' : ''}
+        ${suo ? '<button class="btn btn--testo btn--piccolo" data-az="modifica">Modifica</button>' : ''}
+        <span class="spinta"></span>
+        ${puoRisolvere() ? `<button class="btn btn--piccolo" data-az="risolvi">${c.risolto ? 'Riapri' : 'Segna come risolto'}</button>` : ''}
         <button class="btn btn--teal btn--piccolo" data-az="rispondi">Rispondi</button></div>`;
   }
   fumetto.hidden = false;
@@ -781,8 +909,11 @@ function apriFumetto() {
     if (campo('nome') && !n) { campo('nome').focus(); avviso('Scrivi il tuo nome, così sappiamo chi ha commentato'); return; }
     if (!testo) { campo('testo').focus(); return; }
     if (bozza) return salvaBozza(testo, n);
-    if (n) memoria.scrivi('nome', n);
-    c.risposte.push({ autore: n || nome, testo, data: new Date().toISOString() });
+    if (n) { memoria.scrivi('nome', n); if (S.stanza) manda({ t: 'nome', nome: n }); }
+    const r = { id: uid(), autore: n || nome, testo, data: new Date().toISOString(), aid: io.aid };
+    c.risposte.push(r);
+    if (S.stanza) manda({ t: 'rispondi', id: c.id, r });
+    $('[data-campo="testo"]', fumetto).value = '';
     salva(); disegnaLista(); apriFumetto();
   };
   fumetto.onclick = (e) => {
@@ -790,8 +921,16 @@ function apriFumetto() {
     if (az === 'annulla') { annullaBozza(); chiudiFumetto(); }
     if (az === 'chiudi') chiudiFumetto();
     if (az === 'salva' || az === 'rispondi') conferma();
-    if (az === 'risolvi') { c.risolto = !c.risolto; salva(); costruisciLivello(); disegnaLista(); apriFumetto(); }
+    if (az === 'modifica') {
+      const nuovo = prompt('Modifica il commento', c.testo);
+      if (nuovo && nuovo.trim() && nuovo.trim() !== c.testo) {
+        c.testo = nuovo.trim(); if (S.stanza) manda({ t: 'modifica', id: c.id, testo: c.testo });
+        salva(); disegnaLista(); apriFumetto();
+      }
+    }
+    if (az === 'risolvi') { c.risolto = !c.risolto; if (S.stanza) manda({ t: 'risolvi', id: c.id, risolto: c.risolto }); salva(); costruisciLivello(); disegnaLista(); apriFumetto(); }
     if (az === 'elimina' && confirm(`Elimino il commento ${c.n}?`)) {
+      if (S.stanza) manda({ t: 'elimina', id: c.id });
       S.commenti = S.commenti.filter((x) => x.id !== c.id); selezionato = null;
       salva(); chiudiFumetto(); costruisciLivello(); disegnaLista(); aggiornaSelettorePagine();
     }
@@ -876,13 +1015,106 @@ function mostraAiuto() {
     <ol class="passi">
       <li><span>Scegli uno strumento nella barra in alto: <strong>Nota</strong> per un punto, <strong>Testo</strong> per evidenziare una frase, <strong>Area</strong> per un riquadro, <strong>Elemento</strong> per un blocco intero.</span></li>
       <li><span>Clicca sul sito e scrivi il commento. Con <strong>Naviga</strong> puoi passare alle altre pagine e continuare.</span></li>
-      <li><span>I commenti restano salvati in questo browser: puoi chiudere e riprendere più tardi.</span></li>
+      <li><span>${S.stanza ? 'È una <strong>revisione condivisa</strong>: vedi in diretta i commenti degli altri e puoi rispondere. Puoi modificare o eliminare solo i tuoi.' : 'I commenti restano salvati in questo browser: puoi chiudere e riprendere più tardi.'}</span></li>
       <li><span>Quando hai finito, premi <strong>Invia i commenti</strong> in alto a destra: i commenti arrivano subito a chi ti ha mandato il prototipo.</span></li>
     </ol>
     <div class="azioni"><button class="btn btn--teal" value="ok">Inizia</button></div>
   </form>`;
   finestra.showModal();
   finestra.onclose = () => memoria.scrivi('visto-aiuto', true);
+}
+
+/* ----------------------------------------------------------- GUIDA
+   Al primo accesso: pochi passi, ognuno illumina una parte dell'interfaccia.
+   Si salta in qualsiasi momento («Salta la guida» o Esc); si riapre da «Come funziona». */
+function passiGuida() {
+  const p = [
+    { titolo: S.progetto ? `Benvenuto nella revisione di «${S.progetto}»` : 'Benvenuto nella revisione',
+      testo: 'Qui puoi lasciare commenti direttamente sul sito, come su un PDF. Ti mostro le parti dello strumento in pochi passi.' },
+    { el: '#strumenti', titolo: 'Gli strumenti',
+      testo: '<strong>Naviga</strong> per usare il sito come sempre. Per commentare scegli <strong>Nota</strong> (un punto), <strong>Testo</strong> (una frase), <strong>Area</strong> (un riquadro) o <strong>Elemento</strong> (un blocco intero).' },
+    { el: '#palco', titolo: 'Clicca sul sito e scrivi',
+      testo: 'Con uno strumento scelto, clicca sulla pagina: si apre un riquadro dove scrivere il commento. Resta segnato con un numero nel punto giusto.' },
+    { el: '#sel-pagina', titolo: 'Le pagine',
+      testo: 'Il sito ha più pagine: passa da una all\'altra con <strong>Naviga</strong> o da questo menu, che mostra anche quanti commenti ha ogni pagina.' },
+    { el: '.pannello', titolo: 'L\'elenco dei commenti',
+      testo: S.stanza ? 'Qui trovi tutti i commenti, anche quelli degli altri, in diretta. Clicca una scheda per tornare al punto e rispondere.' : 'Qui trovi tutti i commenti. Clicca una scheda per tornare al punto; i filtri mostrano una pagina o tutte.' },
+    { el: '.barra__dx .gruppo--icone', titolo: 'Desktop, tablet e mobile',
+      testo: 'Guarda il sito com\'è su tablet e telefono e commenta anche lì. L\'occhio accanto nasconde i commenti per vedere la pagina pulita.' },
+  ];
+  if (S.stanza) p.push({ el: '#presenti', titolo: 'Chi c\'è', testo: 'È una revisione condivisa: qui vedi quante persone stanno commentando adesso. Puoi modificare o eliminare solo i tuoi commenti.' });
+  p.push({ el: '#btn-invia', titolo: 'Quando hai finito',
+    testo: S.ritorno ? 'Da qui condividi o scarichi i commenti.' : 'Premi <strong>Invia i commenti</strong>: arrivano subito, non serve scrivere nessuna email. Intanto restano salvati: puoi chiudere e riprendere.' });
+  return p;
+}
+
+function guida(da = 0) {
+  chiudiFumetto();
+  if (finestra.open) finestra.close();
+  document.querySelector('.guida')?.remove();
+  const passi = passiGuida();
+  const g = document.createElement('div');
+  g.className = 'guida';
+  g.innerHTML = `<div class="guida__luce" hidden></div>
+    <div class="guida__scheda" role="dialog" aria-modal="true" aria-labelledby="guida-titolo">
+      <div class="guida__testa"><span class="guida__passo"></span><button type="button" class="guida__salta" data-az="salta">Salta la guida</button></div>
+      <h2 id="guida-titolo"></h2><p class="guida__testo"></p>
+      <div class="guida__azioni"><span class="guida__punti"></span>
+        <button type="button" class="btn btn--testo btn--piccolo" data-az="indietro">Indietro</button>
+        <button type="button" class="btn btn--teal btn--piccolo" data-az="avanti">Avanti</button></div>
+    </div>`;
+  document.body.appendChild(g);
+  const luce = $('.guida__luce', g), scheda = $('.guida__scheda', g);
+  let i = da;
+
+  const chiudi = () => {
+    memoria.scrivi('visto-guida', true);
+    g.remove();
+    document.removeEventListener('keydown', tasti, true);
+    window.removeEventListener('resize', mostra);
+  };
+  function mostra() {
+    const p = passi[i];
+    const el = p.el && $(p.el);
+    const r = el && !el.hidden && el.offsetParent !== null ? el.getBoundingClientRect() : null;
+    $('.guida__passo', g).textContent = `${i + 1} di ${passi.length}`;
+    $('#guida-titolo', g).textContent = p.titolo;
+    $('.guida__testo', g).innerHTML = p.testo;
+    $('.guida__punti', g).innerHTML = passi.map((_, k) => `<i${k === i ? ' class="attivo"' : ''}></i>`).join('');
+    $('[data-az="indietro"]', g).hidden = i === 0;
+    $('[data-az="avanti"]', g).textContent = i === 0 ? 'Iniziamo' : i === passi.length - 1 ? 'Ho capito' : 'Avanti';
+    g.classList.toggle('guida--centro', !r);
+    luce.hidden = !r;
+    scheda.style.left = scheda.style.top = '';
+    if (!r) return;
+    const m = 6;
+    Object.assign(luce.style, { left: r.left - m + 'px', top: r.top - m + 'px', width: r.width + m * 2 + 'px', height: r.height + m * 2 + 'px' });
+    // la scheda va sotto, sopra o accanto all'elemento, dove c'è spazio
+    const sw = scheda.offsetWidth, sh = scheda.offsetHeight, W = innerWidth, H = innerHeight, gap = 14;
+    let x, y;
+    if (r.bottom + gap + sh < H) { y = r.bottom + gap; x = r.left + r.width / 2 - sw / 2; }
+    else if (r.top - gap - sh > 0) { y = r.top - gap - sh; x = r.left + r.width / 2 - sw / 2; }
+    else if (r.left - gap - sw > 0) { x = r.left - gap - sw; y = r.top + 24; }
+    else { x = r.left + 24; y = r.top + 24; }
+    scheda.style.left = Math.min(Math.max(12, x), W - sw - 12) + 'px';
+    scheda.style.top = Math.min(Math.max(12, y), H - sh - 12) + 'px';
+  }
+  const vai = (d) => { const n = i + d; if (n < 0) return; if (n >= passi.length) return chiudi(); i = n; mostra(); };
+  function tasti(e) {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); chiudi(); }
+    if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); vai(1); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); vai(-1); }
+  }
+  g.onclick = (e) => {
+    const az = e.target.closest('[data-az]')?.dataset.az;
+    if (az === 'salta') chiudi();
+    if (az === 'avanti') vai(1);
+    if (az === 'indietro') vai(-1);
+  };
+  document.addEventListener('keydown', tasti, true);
+  window.addEventListener('resize', mostra);
+  mostra();
+  $('[data-az="avanti"]', g).focus();
 }
 
 async function pacchetto(extra = {}) {
@@ -905,7 +1137,8 @@ async function apriInvio() {
     ${S.ritorno ? `<ol class="passi">
       <li><span>Premi <strong>Copia il link</strong>: dentro ci sono tutti i commenti.</span></li>
       <li><span>Scrivi un'email a chi vuoi, incolla il link e invia.</span></li>
-    </ol>` : `<p class="nota-tenue" id="invio-spiega">Premi <strong>Invia i commenti</strong>: arrivano subito a chi ti ha mandato il prototipo, non serve scrivere nessuna email.</p>`}
+    </ol>` : S.stanza ? `<p class="nota-tenue" id="invio-spiega">Premi <strong>Invia i commenti</strong>: chi ti ha mandato il prototipo riceve tutti i commenti della revisione, anche quelli degli altri. Puoi inviare più volte: ogni volta arriva l'elenco aggiornato.</p>`
+      : `<p class="nota-tenue" id="invio-spiega">Premi <strong>Invia i commenti</strong>: arrivano subito a chi ti ha mandato il prototipo, non serve scrivere nessuna email.</p>`}
     <div class="link-pronto" id="invio-link" hidden>
       <span class="etichetta" id="invio-esito">Link copiato</span>
       <input type="text" readonly id="invio-campo" aria-label="Link con i commenti">
@@ -928,7 +1161,7 @@ async function apriInvio() {
     if (!nome) { f.nome.focus(); avviso('Scrivi il tuo nome'); return null; }
     memoria.scrivi('nome', nome);
     const dati = await pacchetto({ da: nome, messaggio: f.messaggio.value.trim() });
-    const link = await linkRitorno(dati);
+    const link = S.stanza ? linkStanza(S.stanza) : await linkRitorno(dati);
     return { dati, link };
   };
 
@@ -946,6 +1179,17 @@ async function apriInvio() {
     const dati = await pacchetto({ da: nome, messaggio: f.messaggio.value.trim() });
     bottone.disabled = true; bottone.textContent = 'Invio in corso…';
     try {
+      if (S.stanza) {
+        const risp = await fetch(ARCHIVIO + '/stanza/' + S.stanza + '/invia', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ da: nome, messaggio: dati.messaggio, segreto }), signal: AbortSignal.timeout(15000),
+        });
+        const esito = await risp.json().catch(() => ({}));
+        if (!risp.ok || !esito.mail) throw new Error('mail');
+        bottone.disabled = false; bottone.textContent = 'Invia di nuovo';
+        $('#invio-spiega').innerHTML = '<strong>Fatto, i commenti sono stati inviati.</strong> Grazie! Se aggiungi altri commenti puoi inviare di nuovo.';
+        return;
+      }
       const esito = await inviaCommenti(dati, { progetto: S.progetto, da: nome, messaggio: dati.messaggio, totale: tot, aperti, pagine });
       if (!esito.mail) throw new Error('mail');
       S.inviato = dati.inviato; salva();
@@ -1062,4 +1306,6 @@ ${sezioni || '<p>Nessun commento.</p>'}
 </div></body></html>`;
 }
 
+// Un link con un altro #… nella stessa scheda (stanza, commenti) fa ripartire il tool.
+window.addEventListener('hashchange', () => location.reload());
 init();
