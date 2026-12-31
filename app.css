@@ -194,7 +194,11 @@ select {
 .conteggio { min-width: 22px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; background: var(--ag-soft); font-size: 12px; font-weight: 600; color: var(--ag-ink); }
 .filtri { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .filtri select { height: 30px; padding-top: 0; padding-bottom: 0; font-size: 12px; }
-.pannello__piede { padding: 8px 10px; border-top: 1px solid var(--ag-line); display: flex; flex-wrap: wrap; gap: 2px 4px; justify-content: space-between; }
+.pannello__piede { padding: 6px 10px; border-top: 1px solid var(--ag-line); display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px; }
+.pannello__piede .btn { justify-self: start; }
+.pannello__piede .btn:nth-child(even) { justify-self: end; }
+.btn--rischio { color: #D14124; }
+.btn--rischio:hover { color: #A8321A; }
 
 .lista { list-style: none; margin: 0; padding: 0; overflow: auto; display: grid; align-content: start; }
 .lista__vuota { padding: 24px 16px; color: var(--ag-muted); font-size: 13px; line-height: 1.55; }

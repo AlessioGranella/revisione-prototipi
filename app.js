@@ -206,8 +206,27 @@ function risolviTutti() {
   avviso(da.length === 1 ? 'Commento risolto' : da.length + ' commenti risolti');
 }
 function etichettaRisolviTutti() {
-  const b = $('#btn-risolvi-tutti'); if (!b) return;
-  b.textContent = S.stanza && !io.prop ? 'Risolvi i miei' : 'Risolvi tutti';
+  const solo = S.stanza && !io.prop;
+  $('#btn-risolvi-tutti').textContent = solo ? 'Risolvi i miei' : 'Risolvi tutti';
+  $('#btn-cancella-tutti').textContent = solo ? 'Cancella i miei' : 'Cancella tutti';
+}
+
+// «Cancella tutti»: per ricominciare da zero. Nella revisione condivisa chi commenta cancella i suoi,
+// il proprietario tutti (per tutti). Non si può annullare: chiede sempre conferma.
+function cancellaTutti() {
+  const solo = S.stanza && !io.prop;
+  const da = S.commenti.filter((c) => !S.stanza || io.prop || mio(c));
+  if (!da.length) { avviso(solo ? 'Non hai commenti tuoi da cancellare' : 'Non ci sono commenti da cancellare'); return; }
+  const n = da.length;
+  const quali = solo ? (n === 1 ? 'il tuo commento' : `i tuoi ${n} commenti`) : (n === 1 ? "l'unico commento" : `tutti i ${n} commenti`);
+  const chi = S.stanza && !solo ? ' Spariranno per tutte le persone della revisione.' : '';
+  if (!confirm(`Cancello ${quali}, con le risposte?${chi}\n\nNon si può annullare.`)) return;
+  const via = new Set(da.map((c) => c.id));
+  if (S.stanza) for (const id of via) manda({ t: 'elimina', id });
+  S.commenti = S.commenti.filter((c) => !via.has(c.id));
+  selezionato = null; bozza = null; fumetto.hidden = true;
+  salva(); costruisciLivello(); disegnaLista(); aggiornaSelettorePagine();
+  avviso(n === 1 ? 'Commento cancellato' : n + ' commenti cancellati');
 }
 
 async function copia(testo) {
@@ -362,6 +381,7 @@ function avviaRevisione() {
   $('#btn-elenco').onclick = apriElenco;
   $('#btn-aiuto').onclick = () => guida();
   $('#btn-risolvi-tutti').onclick = risolviTutti;
+  $('#btn-cancella-tutti').onclick = cancellaTutti;
   etichettaRisolviTutti();
   document.addEventListener('keydown', scorciatoie);
   window.addEventListener('resize', () => { posiziona(); posizionaFumetto(); });
