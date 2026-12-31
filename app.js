@@ -164,6 +164,7 @@ function ricevi(m) {
     S.progetto = m.meta.progetto || S.progetto;
     const da = coda; coda = []; da.forEach((x) => ws.send(JSON.stringify(x)));
     $('#titolo-modo').textContent = io.prop ? 'Revisione condivisa · sei il proprietario' : 'Revisione condivisa';
+    etichettaRisolviTutti();
     statoConnessione('online');
     aggiornaTutto();
   }
@@ -191,7 +192,23 @@ function aggiornaTutto(idCambiato = null) {
   } else posizionaFumetto();
 }
 const mio = (c) => (S.stanza ? c.aid && c.aid === io.aid : c.autore === nomeUtente());
-const puoRisolvere = () => !S.stanza || io.prop;
+const puoRisolvere = (c) => !S.stanza || io.prop || mio(c);
+
+// «Risolvi tutti»: nella revisione condivisa chi commenta risolve i suoi, il proprietario tutti.
+function risolviTutti() {
+  const da = S.commenti.filter((c) => !c.risolto && puoRisolvere(c));
+  if (!da.length) { avviso(S.stanza && !io.prop ? 'Non hai commenti tuoi da risolvere' : 'Non ci sono commenti da risolvere'); return; }
+  const quali = S.stanza && !io.prop ? (da.length === 1 ? 'il tuo commento aperto' : `i tuoi ${da.length} commenti aperti`) : (da.length === 1 ? "l'unico commento aperto" : `tutti i ${da.length} commenti aperti`);
+  if (!confirm(`Segno come risolti ${quali}? Potrai riaprirli uno per uno.`)) return;
+  for (const c of da) { c.risolto = true; if (S.stanza) manda({ t: 'risolvi', id: c.id, risolto: true }); }
+  salva(); costruisciLivello(); disegnaLista();
+  if (!fumetto.hidden && selezionato) apriFumetto();
+  avviso(da.length === 1 ? 'Commento risolto' : da.length + ' commenti risolti');
+}
+function etichettaRisolviTutti() {
+  const b = $('#btn-risolvi-tutti'); if (!b) return;
+  b.textContent = S.stanza && !io.prop ? 'Risolvi i miei' : 'Risolvi tutti';
+}
 
 async function copia(testo) {
   try { await navigator.clipboard.writeText(testo); avviso('Link copiato'); }
@@ -344,6 +361,8 @@ function avviaRevisione() {
   $('#btn-invia').onclick = apriInvio;
   $('#btn-elenco').onclick = apriElenco;
   $('#btn-aiuto').onclick = () => guida();
+  $('#btn-risolvi-tutti').onclick = risolviTutti;
+  etichettaRisolviTutti();
   document.addEventListener('keydown', scorciatoie);
   window.addEventListener('resize', () => { posiziona(); posizionaFumetto(); });
 
@@ -896,7 +915,7 @@ function apriFumetto() {
         ${suo || (S.stanza && io.prop) ? '<button class="btn btn--pericolo btn--piccolo" data-az="elimina">Elimina</button>' : ''}
         ${suo ? '<button class="btn btn--testo btn--piccolo" data-az="modifica">Modifica</button>' : ''}
         <span class="spinta"></span>
-        ${puoRisolvere() ? `<button class="btn btn--piccolo" data-az="risolvi">${c.risolto ? 'Riapri' : 'Segna come risolto'}</button>` : ''}
+        ${puoRisolvere(c) ? `<button class="btn btn--piccolo" data-az="risolvi">${c.risolto ? 'Riapri' : 'Segna come risolto'}</button>` : ''}
         <button class="btn btn--teal btn--piccolo" data-az="rispondi">Rispondi</button></div>`;
   }
   fumetto.hidden = false;
@@ -1015,7 +1034,7 @@ function mostraAiuto() {
     <ol class="passi">
       <li><span>Scegli uno strumento nella barra in alto: <strong>Nota</strong> per un punto, <strong>Testo</strong> per evidenziare una frase, <strong>Area</strong> per un riquadro, <strong>Elemento</strong> per un blocco intero.</span></li>
       <li><span>Clicca sul sito e scrivi il commento. Con <strong>Naviga</strong> puoi passare alle altre pagine e continuare.</span></li>
-      <li><span>${S.stanza ? 'È una <strong>revisione condivisa</strong>: vedi in diretta i commenti degli altri e puoi rispondere. Puoi modificare o eliminare solo i tuoi.' : 'I commenti restano salvati in questo browser: puoi chiudere e riprendere più tardi.'}</span></li>
+      <li><span>${S.stanza ? 'È una <strong>revisione condivisa</strong>: vedi in diretta i commenti degli altri e puoi rispondere. Puoi modificare, eliminare e risolvere solo i tuoi.' : 'I commenti restano salvati in questo browser: puoi chiudere e riprendere più tardi.'}</span></li>
       <li><span>Quando hai finito, premi <strong>Invia i commenti</strong> in alto a destra: i commenti arrivano subito a chi ti ha mandato il prototipo.</span></li>
     </ol>
     <div class="azioni"><button class="btn btn--teal" value="ok">Inizia</button></div>
@@ -1042,7 +1061,7 @@ function passiGuida() {
     { el: '.barra__dx .gruppo--icone', titolo: 'Desktop, tablet e mobile',
       testo: 'Guarda il sito com\'è su tablet e telefono e commenta anche lì. L\'occhio accanto nasconde i commenti per vedere la pagina pulita.' },
   ];
-  if (S.stanza) p.push({ el: '#presenti', titolo: 'Chi c\'è', testo: 'È una revisione condivisa: qui vedi quante persone stanno commentando adesso. Puoi modificare o eliminare solo i tuoi commenti.' });
+  if (S.stanza) p.push({ el: '#presenti', titolo: 'Chi c\'è', testo: 'È una revisione condivisa: qui vedi quante persone stanno commentando adesso. Puoi modificare, eliminare e segnare come risolti solo i tuoi commenti.' });
   p.push({ el: '#btn-invia', titolo: 'Quando hai finito',
     testo: S.ritorno ? 'Da qui condividi o scarichi i commenti.' : 'Premi <strong>Invia i commenti</strong>: arrivano subito, non serve scrivere nessuna email. Intanto restano salvati: puoi chiudere e riprendere.' });
   return p;
